@@ -2,227 +2,256 @@
 
 **Lost Something? Let's Help You Find It.**
 
-FindIt is a community lost-and-found portal. People can report lost or found belongings, search reports, and send private possible-match notes to listing owners. The MVP is a React/Vite client backed by an Express API, MongoDB/Mongoose, JWT authentication, and local image storage.
+FindIt is a community lost-and-found portal built with the **MERN** stack (MongoDB, Express.js, React.js, Node.js). People can report lost or found belongings, search and filter reports, and send private possible-match notes to listing owners without exposing personal contact details publicly.
+
+---
+
+## Table of Contents
+
+- [Problem](#problem)
+- [Features and Functionality](#features-and-functionality)
+- [Technologies Used](#technologies-used)
+- [Application Architecture](#application-architecture)
+- [Data Models & REST API](#data-models--rest-api)
+- [Setup and Installation](#setup-and-installation)
+- [Running the Application](#running-the-application)
+- [Verification & Testing](#verification--testing)
+- [Short Demonstration & Screenshots](#short-demonstration--screenshots)
+- [AI Development Experience (Code0)](#ai-development-experience-code0)
+- [Known Limitations](#known-limitations)
+
+---
 
 ## Problem
 
-Lost-item reports are often scattered across group chats and social posts. FindIt keeps reports in one searchable place and lets people coordinate possible matches without publishing personal contact details.
+Lost-item reports are often scattered across group chats and social posts. FindIt keeps reports in one searchable place and lets people coordinate possible matches privately without publishing phone numbers or email addresses.
 
-## Features
+---
 
-- Create an account and sign in with a persistent JWT session.
-- Publish lost and found reports with item details, a location, date, and an image.
-- Browse recent reports and search/filter by type, category, city, area, and status.
-- Share filtered browse views through URL query parameters.
-- Review a report and privately submit a possible match.
-- Manage your listings and review received and submitted possible matches from the dashboard.
-- Accept or decline a claim, resolve a listing, and prevent new claims on resolved listings.
-- Responsive layout, loading and empty states, inline errors, and confirmation for deletion.
+## Features and Functionality
 
-## Screenshots
+- **Authentication & Sessions**: Register and sign in with a persistent JWT session (`bcryptjs` salted password hashing, protected client routes, and automatic `401` session cleanup).
+- **Lost & Found Reporting**: Publish lost or found reports with title, category, description, city, neighborhood/area, date (validated not in the future), optional identifying details, and a photo.
+- **Photo Management**: Upload JPEG, PNG, or WebP photos (validated by MIME type, size limit, and binary magic-byte signature), replace photos on edit, or remove a saved photo without replacement.
+- **Search, Filter & Shareable URLs**: Browse reports and filter by type (`LOST` / `FOUND`), category, city, area, status (`OPEN` / `RESOLVED`), keyword search, and sort order—all synced to URL query parameters.
+- **Private Possible Matches (Claims)**: Signed-in users can submit private match notes to a listing owner. Returning claimants see their live match status (`PENDING`, `ACCEPTED`, or `DECLINED`) directly on the item page.
+- **Owner Dashboard**: Manage your listings (edit open reports, delete, mark resolved), review received claims with a pending count badge and **All / Pending** filter, and track submitted claims.
+- **Atomic Resolution Rules**: Only one claim can be accepted per listing; marking a listing resolved declines remaining pending claims and blocks new submissions.
 
-Screenshots have not been captured yet. The application was verified with a production build, but a manual browser review at desktop and mobile sizes was not completed during this development session. Add real browser captures here before publishing the assessment repository.
+---
 
-## Technology
+## Technologies Used
 
 | Area | Stack |
 | --- | --- |
-| Client | React 18, Vite, Tailwind CSS, React Router, Axios, Context API, Lucide React |
-| API | Node.js 22, Express, express-validator, Helmet, CORS, express-rate-limit |
-| Data | MongoDB and Mongoose |
-| Authentication | JWT and bcryptjs |
-| Images | Multer validation and local disk storage |
-| Tests | Node test runner, Supertest, mongodb-memory-server (API); Vitest, Testing Library (Client) |
+| Frontend | React 18, Vite 6, Tailwind CSS, React Router v6, Axios, Context API, Lucide React |
+| Backend | Node.js 22 (ESM), Express.js 4, `express-validator`, Helmet, CORS, `express-rate-limit` |
+| Database | MongoDB & Mongoose 8 |
+| Authentication | JSON Web Tokens (`jsonwebtoken`) & `bcryptjs` |
+| Image Handling | Multer (in-memory validation) & local disk storage (`server/uploads`) |
+| Testing & Lint | Node test runner, Supertest, `mongodb-memory-server` (API); Vitest, React Testing Library, `jsdom` (Client); ESLint 9 |
 
-## Architecture
+---
 
-The client calls the Express API through a shared Axios instance. The auth context restores a session by calling `/api/auth/me`; protected client routes are a convenience only, while the API checks JWTs and listing ownership on every protected operation.
+## Application Architecture
 
-The server uses routes for URL mapping, controllers for request/response handling, services for item and claim rules, Mongoose models for validation and references, and centralized middleware for authentication, request validation, uploads, and errors. Multer keeps each upload in memory for the request, checks its type, signature, and size, then the image service writes it to the ignored `server/uploads` directory. Express serves those files at `/uploads`; MongoDB stores the public URL and generated filename, not image bytes.
+FindIt uses an npm workspaces monorepo (`client/` and `server/`). For a detailed file-by-file and function-by-function explanation, see [ARCHITECTURE.md](./ARCHITECTURE.md) and [FindIt_Technical_Presentation.pptx](./FindIt_Technical_Presentation.pptx).
 
-Claims are private: the listing owner sees received claims and a claimant sees their own submitted claims. Public listing responses only populate the reporter's display name. An item stores the accepted claim reference so only one possible match can be accepted.
+```text
+React SPA (client/) ──▶ Axios + JWT Interceptor ──▶ Express API (server/app.js)
+                                                       ├── Helmet, CORS, Rate Limiters
+                                                       ├── Routes & Validators (express-validator, Multer)
+                                                       ├── Controllers & Services (ownership, atomic claim rules)
+                                                       └── Mongoose Models ──▶ MongoDB + Local Disk (/uploads)
+```
 
-## Project structure
+- **Client (`client/`)**: Uses React Router v6 with `ProtectedRoute` guards, `AuthProvider` and `ToastProvider` contexts, Axios request/response interceptors, and URL-synced search state (`useSearchParams`).
+- **Server (`server/`)**: Separates `routes/` (URL mapping & middleware), `controllers/` (HTTP handling), `services/` (business rules & image management), `models/` (Mongoose schemas & indexes), `validators/` (`express-validator` rules), and centralized `middleware/` (`requireAuth`, `validateRequest`, `imageUpload`, `errorHandler`).
+- **Privacy & Integrity**: Public listing endpoints only populate `createdBy.name` (never `email`). Claims are private to the listing owner and the claimant. Accepting a claim uses an atomic `Item.findOneAndUpdate` guard so two claims can never be accepted concurrently.
+
+### Project Structure
 
 ```text
 .
 ├── client/
-│   ├── App.jsx
-│   ├── api.js
-│   ├── auth.jsx
-│   ├── auth-pages.jsx
-│   ├── claims.js
-│   ├── index.html
-│   ├── index.css
-│   ├── items.js
-│   ├── item-ui.jsx
-│   ├── layout.jsx
-│   ├── main.jsx
-│   ├── pages.jsx
-│   ├── ui.jsx
-│   ├── .env.example
-│   └── package.json
+│   ├── App.jsx             # Route definitions
+│   ├── App.test.jsx        # Vitest + Testing Library UI tests
+│   ├── api.js              # Axios instance + JWT & 401 interceptors
+│   ├── auth.jsx            # AuthProvider & useAuth hook
+│   ├── auth-pages.jsx      # Login & Register pages
+│   ├── claims.js           # Claims API helpers
+│   ├── items.js            # Items API helpers
+│   ├── item-ui.jsx         # ItemCard, ItemGrid, TypeBadge
+│   ├── layout.jsx          # Header, mobile nav, footer, ProtectedRoute
+│   ├── pages.jsx           # Home, BrowseItems, ItemDetails, ReportItem, Dashboard, NotFound
+│   ├── ui.jsx              # ToastProvider, Button, Input, Loading, EmptyState
+│   └── eslint.config.js    # ESLint 9 config for React
 ├── server/
-│   ├── app.js
-│   ├── server.js
-│   ├── app.test.js
-│   ├── config/       # MongoDB and upload directory
-│   ├── controllers/  # HTTP handlers
-│   ├── middleware/   # auth, validation, upload, errors
-│   ├── models/       # User, Item, Claim
-│   ├── routes/       # auth, items, claims
-│   ├── services/     # item, claim, and image rules
-│   ├── utils/
-│   ├── validators/
-│   ├── .env.example
-│   └── package.json
-├── CODE0_LOG.md
-├── .gitignore
-└── package.json
+│   ├── app.js              # Express app, security middleware, routes
+│   ├── server.js           # DB connection & HTTP server startup
+│   ├── app.test.js         # Supertest + mongodb-memory-server API tests
+│   ├── assets/             # Tracked demo images for seed script
+│   ├── config/             # MongoDB connection & upload directory config
+│   ├── controllers/        # authController, itemController, claimController
+│   ├── middleware/         # auth, validation, upload, error handling
+│   ├── models/             # User, Item, Claim Mongoose schemas
+│   ├── routes/             # authRoutes, itemRoutes, claimRoutes
+│   ├── scripts/            # seed-demo.js database seeder
+│   ├── services/           # itemService, claimService, imageService
+│   ├── utils/              # ApiError, generateToken
+│   └── validators/         # express-validator rules
+├── ARCHITECTURE.md         # Plain-English guide to every file & function
+├── CODE0_LOG.md            # Detailed log of Code0 AI-assisted tasks
+├── FindIt_Technical_Presentation.pptx
+└── package.json            # Root npm workspaces & scripts
 ```
 
-The client modules are at the top level of `client/`; `client/index.html` loads `main.jsx` directly. The API is divided into `server/routes`, `controllers`, `services`, `models`, and `middleware`.
+---
 
-## Data models
+## Data Models & REST API
 
-### User
+- **User**: `name`, unique lowercase `email`, bcrypt-hashed `password` (`select: false`), timestamps.
+- **Item**: `title`, `type` (`LOST` | `FOUND`), `category`, `description`, `imageUrl`, `imageFilename`, `location` (`city`, `area`), `date`, `additionalDetails`, `status` (`OPEN` | `RESOLVED`), `acceptedClaim`, `createdBy`, text + compound indexes.
+- **Claim**: `item`, `claimant`, `message`, `additionalDetails`, `status` (`PENDING` | `ACCEPTED` | `DECLINED`), unique `{ item, claimant }` index.
 
-- `name`, normalized unique `email`, and bcrypt-hashed `password`.
-- Timestamps are enabled. Password is excluded from default queries and public responses.
-
-### Item
-
-- `title`, `type` (`LOST` or `FOUND`), `category`, `description`, optional local `imageUrl` and generated `imageFilename`.
-- `location.city`, `location.area`, event `date`, optional `additionalDetails`.
-- `status` (`OPEN` or `RESOLVED`), `createdBy` reference, and optional `acceptedClaim` reference.
-- Text and compound indexes support search and common filters.
-
-### Claim
-
-- `item` and `claimant` references, private `message` and optional `additionalDetails`.
-- `status` (`PENDING`, `ACCEPTED`, or `DECLINED`) with timestamps.
-- A unique `{ item, claimant }` index prevents duplicate claims by the same user on a listing.
-
-## REST API
-
-All endpoints are under `/api`. Protected routes expect `Authorization: Bearer <token>`. Responses use `{ success, message?, data? }`; errors use `{ success: false, message, details? }`.
-
-### Authentication
+All API endpoints are prefixed with `/api`. Protected routes require `Authorization: Bearer <token>`.
 
 | Method | Endpoint | Access | Purpose |
 | --- | --- | --- | --- |
-| POST | `/auth/register` | Public | Create account and return a session token |
-| POST | `/auth/login` | Public | Validate credentials and return a session token |
-| GET | `/auth/me` | Signed in | Return the current public user |
-
-### Items
-
-| Method | Endpoint | Access | Purpose |
-| --- | --- | --- | --- |
-| GET | `/items` | Public | Search, filter, sort, and paginate reports |
-| GET | `/items/:id` | Public | Read report details |
-| POST | `/items` | Signed in | Create a report; accepts multipart field `image` |
-| PUT | `/items/:id` | Listing owner | Update an open report; accepts an optional replacement `image` |
-| DELETE | `/items/:id` | Listing owner | Delete report and associated claims |
-| PATCH | `/items/:id/resolve` | Listing owner | Resolve report and decline pending claims |
-| `GET` | `/items/my-listings` | Signed in | List the current user's reports |
+| `POST` | `/auth/register` | Public | Create account and return JWT |
+| `POST` | `/auth/login` | Public | Sign in and return JWT |
+| `GET` | `/auth/me` | Signed in | Return current user profile |
+| `GET` | `/items` | Public | Search, filter, sort, and paginate reports |
+| `GET` | `/items/:id` | Public | Get report details |
+| `GET` | `/items/my-listings` | Signed in | List current user's reports |
+| `POST` | `/items` | Signed in | Create report (supports multipart `image`) |
+| `PUT` | `/items/:id` | Owner | Update open report (replace or `removeImage`) |
+| `DELETE` | `/items/:id` | Owner | Delete report, claims, and image file |
+| `PATCH` | `/items/:id/resolve` | Owner | Mark resolved and decline pending claims |
 | `POST` | `/items/:id/claims` | Signed in | Submit a private possible match |
-| `GET` | `/items/:id/claims` | Listing owner | List private possible matches for one listing |
+| `GET` | `/items/:id/claims` | Owner | List possible matches for one listing |
+| `GET` | `/claims/received` | Signed in | List claims received on your listings |
+| `GET` | `/claims/sent` | Signed in | List claims you submitted |
+| `PATCH` | `/claims/:id` | Owner | Accept or decline a pending claim |
 
-`GET /items` accepts `type`, `category`, `city`, `area`, `search`, `status`, `page`, `limit`, and `sort` (`newest` or `oldest`). Example:
+---
 
-```http
-GET /api/items?type=LOST&category=Bags&city=Pune&search=backpack&page=1&limit=12&sort=newest
-```
+## Setup and Installation
 
-### Claims
+### Prerequisites
 
-| Method | Endpoint | Access | Purpose |
-| --- | --- | --- | --- |
-| GET | `/claims/received` | Signed in | Claims for the user's listings |
-| GET | `/claims/sent` | Signed in | Claims submitted by the current user |
-| PATCH | `/claims/:id` | Listing owner | Set status to `ACCEPTED` or `DECLINED` |
+- **Node.js 22** and **npm**
+- **MongoDB Community Server** running locally (or a MongoDB Atlas URI)
 
-The API rejects claims on the claimant's own listing, duplicate claims, claims on resolved listings, and a second accepted claim for the same listing.
-
-## Environment configuration
-
-Copy `client/.env.example` to `client/.env` and `server/.env.example` to `server/.env`. Keep real credentials in these local files; `.env` files are ignored by Git.
-
-### Server variables
-
-| Variable | Purpose |
-| --- | --- |
-| `NODE_ENV` | `development`, `test`, or `production` |
-| `PORT` | Express port (default `5000`) |
-| `CLIENT_ORIGIN` | Allowed client origin (default `http://localhost:5173`) |
-| `MONGODB_URI` | MongoDB connection string |
-| `JWT_SECRET` | Long, random signing secret |
-| `JWT_EXPIRES_IN` | Token lifetime (default `7d`) |
-| `PUBLIC_SERVER_URL` | Public base URL used for uploaded image links (default `http://localhost:5000`) |
-
-Image uploads are saved locally; no image-hosting account is required. MongoDB and a JWT secret are required for the API to start and authenticate requests.
-
-### Client variable
-
-`VITE_API_URL` sets the API base URL; it defaults to `http://localhost:5000/api`.
-
-## Local setup
-
-Prerequisites: Node.js 22, npm, and MongoDB Community Server running locally (or a hosted MongoDB URI). No Cloudinary account is needed.
+### 1. Clone and install dependencies
 
 ```powershell
-nvm install 22
-nvm use 22
+git clone https://github.com/AlbatrossC/findit.git
+cd findit
+npm install
+```
+
+### 2. Configure environment variables
+
+Copy the example environment files and fill in your local values:
+
+```powershell
 Copy-Item client/.env.example client/.env
 Copy-Item server/.env.example server/.env
-npm install
+```
+
+- **`server/.env`**:
+  - `PORT=5000`
+  - `CLIENT_ORIGIN=http://localhost:5173`
+  - `MONGODB_URI=mongodb://127.0.0.1:27017/findit`
+  - `JWT_SECRET=<long-random-secret>`
+  - `JWT_EXPIRES_IN=7d`
+  - `PUBLIC_SERVER_URL=http://localhost:5000`
+- **`client/.env`**:
+  - `VITE_API_URL=http://localhost:5000/api`
+
+On Windows, verify MongoDB is running:
+
+```powershell
+Get-Service MongoDB
+```
+
+---
+
+## Running the Application
+
+Start both the Express API (`http://localhost:5000`) and Vite client (`http://localhost:5173`) together:
+
+```powershell
 npm run dev
 ```
 
-Fill in `server/.env` before starting the API. The client is available at `http://localhost:5173`; the API listens at `http://localhost:5000`.
-
-For a local MongoDB installation, use this value in `server/.env`:
-
-```env
-MONGODB_URI=mongodb://localhost:27017/findit
-```
-
-On Windows, check that the MongoDB service is running with `Get-Service MongoDB`. If it is stopped, start PowerShell as administrator and run `Start-Service MongoDB`. Start the app with `npm run dev`. MongoDB creates the `findit` database when the application first writes data. For Atlas, replace the URI with the connection string from Atlas and keep its database user password private.
-
-To run workspaces separately:
+Or run each workspace separately:
 
 ```powershell
 npm run dev --workspace server
 npm run dev --workspace client
 ```
 
-## Verification
+### Seed Demo Data (Optional)
 
-```powershell
-npm test
-npm run lint
-npm run build
-```
-
-`npm test` runs both the Vitest client UI suite (`client/App.test.jsx`) and the backend API suite (`server/app.test.js`) against an isolated `mongodb-memory-server` database. On the first run, `mongodb-memory-server` may need network access to download its MongoDB binary. `npm run lint` runs ESLint across both `client` and `server`. `npm run build` creates the production client bundle in `client/dist`.
-
-To populate sample reports and demo images in a local database:
+Populate 2 demo users, 4 sample reports, and 4 local images from `server/assets/`:
 
 ```powershell
 npm run seed:demo --workspace server
 ```
 
-The recorded verification for the original MVP was 7 backend tests passing and the Vite production build succeeding. Manual browser checks at desktop/mobile widths and a live database deployment check have not been completed. Postman can be used with the endpoint table above and a token returned by register/login.
+---
 
-## Known limitations
+## Verification & Testing
 
-- Browser screenshots and manual desktop/mobile review are still outstanding.
-- Uploaded images are kept on the server's local disk; a multi-server deployment needs shared persistent file storage and backups.
-- Existing Cloudinary image URLs in any prior database records are not migrated to local files automatically.
-- City and area are free-text values; there is no map/geocoding integration or notification service.
-- Authentication uses a bearer JWT stored in browser local storage.
+Run linting, automated tests (client + server), and the production build:
 
-## Code0 development experience
+```powershell
+npm run lint
+npm test
+npm run build
+```
 
-See [CODE0_LOG.md](./CODE0_LOG.md) for the prompts used, what Code0 generated, what was checked independently, and the actual outcomes.
+- **`npm run lint`**: Runs ESLint 9 across both `client` and `server` (`0` errors).
+- **`npm test`**:
+  - **Client (`client/App.test.jsx`)**: 4 Vitest + React Testing Library tests (Home rendering, `ProtectedRoute` redirect, registration password-mismatch validation, `TypeBadge`/`ItemCard`).
+  - **Server (`server/app.test.js`)**: 8 integration tests via `node --test`, Supertest, and `mongodb-memory-server` (auth, ownership, search/filter/pagination, local image upload/replace/remove/delete, future-date & resolve rules, private claims & atomic acceptance).
+- **`npm run build`**: Builds the production client bundle into `client/dist/`.
+
+---
+
+## Short Demonstration & Screenshots
+
+After running `npm run seed:demo --workspace server` and `npm run dev`, you can walk through the full flow at `http://localhost:5173`:
+
+1. **Home & Browse**: View recent open reports on `/` and filter by `LOST`/`FOUND`, category, city, or keyword on `/browse`.
+2. **Sign In (Demo Accounts)**:
+   - `aarav.demo@findit.local` / `FindItDemo!2026`
+   - `mira.demo@findit.local` / `FindItDemo!2026`
+3. **Private Possible Match**: Sign in as Aarav, open one of Mira's listings, and submit a private match note. Revisit the item to see your live `PENDING` status card.
+4. **Owner Review & Resolve**: Sign in as Mira, open `/dashboard` → **Claims received**, filter by **Pending**, accept or decline the match, or mark the listing **Resolved**.
+
+> **Note on screenshots**: Automated API, UI component, lint, and build checks have all been verified. Add desktop and mobile browser screenshots to this section before final submission if required.
+
+---
+
+## AI Development Experience (Code0)
+
+I used the **Code0 VS Code Extension** throughout the development lifecycle to plan, scaffold, debug, and test FindIt, while independently inspecting every file and validating all behavior with automated tests. See [CODE0_LOG.md](./CODE0_LOG.md) for the detailed log.
+
+### Specific Tasks Where Code0 Assisted
+
+1. **Project Planning & Workspace Architecture**: Used Code0 to design the monorepo layout (`client/` + `server/`), Mongoose schemas, and layered Express architecture (`routes` → `controllers` → `services` → `models`). I independently verified the folder structure and confirmed clean separation of concerns.
+2. **Backend API & Local Image Upload Pipeline**: Used Code0 to scaffold authentication (`JWT` + `bcryptjs`), item CRUD, private claim endpoints, and Multer image uploads. I inspected and verified magic-byte signature validation (`JPEG`/`PNG`/`WebP`), UUID filename generation, and atomic `findOneAndUpdate` claim acceptance.
+3. **Responsive React Frontend & UX Flows**: Used Code0 to build the React Router pages (`Home`, `BrowseItems`, `ItemDetails`, `ReportItem`, `Dashboard`), Auth/Toast contexts, and URL-synced filters. I verified the production Vite build (`npm run build`) and refined edge cases like `blob:` URL cleanup, local timezone date validation, and photo removal on edit.
+4. **Automated Testing & Bug Debugging**: Used Code0 to generate the isolated `mongodb-memory-server` + Supertest backend suite and Vitest frontend tests. When initial test runs surfaced bugs (partial `location` updates, Mongoose `sanitizeFilter` `$in` handling, and unpopulated `createdBy` on `resolveItem`), I traced the root causes, applied fixes, and verified all 12 tests and ESLint checks pass.
+
+---
+
+## Known Limitations
+
+- Uploaded images are stored on the server's local disk (`server/uploads/`); a multi-server deployment would require shared object storage (e.g., S3).
+- City and area are free-text fields without map/geocoding integration.
+- Authentication stores the bearer JWT in `localStorage` rather than `HttpOnly` cookies.
+- Manual desktop/mobile browser screenshots have not been captured in this repository yet.

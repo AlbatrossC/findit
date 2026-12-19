@@ -1,0 +1,11 @@
+import { Router } from 'express';
+import { changeClaimStatus, receivedClaims, sentClaims } from '../controllers/claimController.js';
+import { requireAuth } from '../middleware/authMiddleware.js';
+import { validateRequest } from '../middleware/validateMiddleware.js';
+import { updateClaimRules } from '../validators/claimValidators.js';
+const router = Router();
+router.use(requireAuth);
+router.get('/received', receivedClaims);
+router.get('/sent', sentClaims);
+router.patch('/:id', updateClaimRules, validateRequest, changeClaimStatus);
+export default router;
